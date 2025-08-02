@@ -1,13 +1,16 @@
 package com.example.wechat.controller;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.messaging.handler.annotation.DestinationVariable;
-import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.handler.annotation.Payload;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.stereotype.Controller;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import com.example.wechat.dto.MessageDto;
 import com.example.wechat.model.Group;
@@ -17,16 +20,16 @@ import com.example.wechat.repository.GroupRepository;
 import com.example.wechat.repository.MessageRepository;
 import com.example.wechat.repository.UserRepository;
 
-@Controller
-public class ChatController {
+@RestController
+@RequestMapping("/api/messages")
+public class MessageController {
 
-    @Autowired private SimpMessagingTemplate messagingTemplate;
+    @Autowired private MessageRepository messageRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private GroupRepository groupRepository;
-    @Autowired private MessageRepository messageRepository;
 
-    @MessageMapping("/chat/private")
-    public void sendPrivate(@Payload MessageDto messageDto) {
+    @PostMapping("/private")
+    public ResponseEntity<?> sendPrivateMessage(@RequestBody MessageDto messageDto) {
         User sender = userRepository.findById(messageDto.getSenderId()).orElseThrow();
         User receiver = userRepository.findById(messageDto.getReceiverId()).orElseThrow();
 
@@ -37,14 +40,11 @@ public class ChatController {
         msg.setTimestamp(LocalDateTime.now());
 
         messageRepository.save(msg);
-
-        messagingTemplate.convertAndSendToUser(
-                receiver.getUsername(), "/queue/messages", messageDto
-        );
+        return ResponseEntity.ok("Private message sent.");
     }
 
-    @MessageMapping("/chat/group/{groupId}")
-    public void sendGroup(@DestinationVariable Long groupId, @Payload MessageDto messageDto) {
+    @PostMapping("/group/{groupId}")
+    public ResponseEntity<?> sendGroupMessage(@PathVariable Long groupId, @RequestBody MessageDto messageDto) {
         User sender = userRepository.findById(messageDto.getSenderId()).orElseThrow();
         Group group = groupRepository.findById(groupId).orElseThrow();
 
@@ -55,14 +55,15 @@ public class ChatController {
         msg.setTimestamp(LocalDateTime.now());
 
         messageRepository.save(msg);
+        return ResponseEntity.ok("Group message sent.");
+    }
 
-        // Send to all group members
-        for (User member : group.getMembers()) {
-            if (!member.getId().equals(sender.getId())) {
-                messagingTemplate.convertAndSendToUser(
-                        member.getUsername(), "/queue/messages", messageDto
-                );
-            }
-        }
+    @GetMapping("/user/{userId}")
+    public List<Message> getUserMessages(@PathVariable Long userId) {
+        return messageRepository.findAll().stream()
+                .filter(m -> m.getSender().getId().equals(userId) || 
+                             (m.getReceiver() != null && m.getReceiver().getId().equals(userId)))
+                .toList();
     }
 }
+

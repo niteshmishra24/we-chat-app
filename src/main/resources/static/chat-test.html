@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>WeChat App - WebSocket Test</title>
+</head>
+<body>
+  <h2>WeChat WebSocket Chat</h2>
+
+  <div>
+    <label>Username:</label>
+    <input type="text" id="username" value="nitesh" />
+    <label>User ID:</label>
+    <input type="number" id="userId" value="1" />
+    <label>Group ID:</label>
+    <input type="number" id="groupId" value="1" />
+    <button onclick="connect()">Connect</button>
+  </div>
+
+  <div id="chatArea" style="display:none; margin-top: 20px;">
+    <h4>Connected as <span id="connectedUser"></span></h4>
+
+    <label>Message:</label>
+    <input type="text" id="messageInput" />
+    <button onclick="sendGroupMessage()">Send Group Message</button>
+    <button onclick="sendPrivateMessage()">Send Private Message</button>
+
+    <ul id="messages" style="margin-top: 20px;"></ul>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+  <script>
+    let stompClient = null;
+    let username = '';
+    let userId = '';
+    let groupId = '';
+
+    function connect() {
+      username = document.getElementById('username').value;
+      userId = parseInt(document.getElementById('userId').value);
+      groupId = parseInt(document.getElementById('groupId').value);
+
+      const socket = new SockJS('/ws?username=' + username);
+      stompClient = Stomp.over(socket);
+
+      stompClient.connect({}, function (frame) {
+        document.getElementById('connectedUser').innerText = username;
+        document.getElementById('chatArea').style.display = 'block';
+
+        showMessage(`✅ Connected as ${username}`);
+
+        // Group subscription
+        stompClient.subscribe('/topic/group/' + groupId, function (message) {
+          const msg = JSON.parse(message.body);
+          showMessage(`👥 Group (${groupId}) from ${msg.senderId}: ${msg.content}`);
+        });
+
+        // Private subscription
+        stompClient.subscribe('/user/queue/messages', function (message) {
+          const msg = JSON.parse(message.body);
+          showMessage(`🔒 Private from ${msg.senderId}: ${msg.content}`);
+        });
+      });
+    }
+
+    function sendGroupMessage() {
+      const content = document.getElementById('messageInput').value;
+      if (!content.trim()) return;
+
+      const payload = {
+        senderId: userId,
+        content: content,
+        groupId: groupId
+      };
+
+      stompClient.send("/app/chat", {}, JSON.stringify(payload));
+      document.getElementById('messageInput').value = '';
+    }
+
+    function sendPrivateMessage() {
+      const content = document.getElementById('messageInput').value;
+      const receiverId = prompt("Enter Receiver ID:");
+
+      if (!content.trim() || !receiverId) return;
+
+      const payload = {
+        senderId: userId,
+        content: content,
+        receiverId: parseInt(receiverId)
+      };
+
+      stompClient.send("/app/chat", {}, JSON.stringify(payload));
+      document.getElementById('messageInput').value = '';
+    }
+
+    function showMessage(message) {
+      const li = document.createElement('li');
+      li.textContent = message;
+      document.getElementById('messages').appendChild(li);
+    }
+  </script>
+</body>
+</html>
